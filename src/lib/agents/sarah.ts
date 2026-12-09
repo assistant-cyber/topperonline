@@ -94,10 +94,10 @@ export function lookupFitment(vehicle: string) {
 // SMS dispatch (stub — swap for Twilio later; callers don't change)
 // ---------------------------------------------------------------------------
 
-function dispatchSms(lead: LeadRow, body: string): void {
+async function dispatchSms(lead: LeadRow, body: string): Promise<void> {
   // TODO(Phase 2b-final): Twilio integration. For now the message is
   // persisted in lead_messages and the "send" is recorded in the audit log.
-  logAgentAction({
+  await logAgentAction({
     agent: "sarah",
     action: "send_sms",
     subjectId: lead.id,
@@ -138,7 +138,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
           `Hi ${firstName}! This is Sarah from Suburban Toppers. I saw you were interested in ` +
           `${lead.interest || "a topper"} for your ${lead.vehicle}. ${stockLine} — ` +
           `starting around $${top.priceFrom.toLocaleString()}. Want to come by for a look, or I can answer any questions right here!`,
-        nextStage: "ai_contacted",
+        nextStage: "contacted",
       };
     }
     return {
@@ -146,7 +146,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
         `Hi ${firstName}! This is Sarah from Suburban Toppers. Thanks for reaching out about ` +
         `${lead.interest || "a topper"}. What's the year, make, and model of your truck? ` +
         `I'll check exactly what fits.`,
-      nextStage: "ai_contacted",
+      nextStage: "contacted",
     };
   }
 
@@ -164,7 +164,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
       reply:
         `You're all set for Saturday at 10am, ${firstName}! We'll send a reminder the day before. ` +
         `Bring the truck and we'll get you measured up. See you then! 🛻`,
-      nextStage: "appointment_set",
+      nextStage: "sale_pending",
     };
   }
 
@@ -179,7 +179,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
         `Perfect! We're at 5795 E. Colfax Ave in Denver — open Mon-Fri 8-6, Sat 9-2. ` +
         `Does Saturday at 10am work? I'll have ${firstNameOfStaff()} set aside time for you. ` +
         `Just reply YES to confirm.`,
-      nextStage: "responded",
+      nextStage: "conversation",
     };
   }
 
@@ -190,7 +190,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
         `Right now we have ${formatList([...new Set(colors)])} in stock. ` +
         `We can also order any factory-matched color — takes about ${fit?.options[0]?.orderWeeks ?? 4} weeks. ` +
         `Want to swing by and see them in person?`,
-      nextStage: "responded",
+      nextStage: "conversation",
     };
   }
 
@@ -204,14 +204,14 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
           `For your ${fit.truckLabel}: ${lines} — installed. ` +
           `Exact price depends on options (windows, racks, headliner). ` +
           `Fastest way to a firm quote is a quick visit. Want me to set something up?`,
-        nextStage: "responded",
+        nextStage: "conversation",
       };
     }
     return {
       reply:
         `Toppers typically run $2,500–$4,500 installed depending on the truck and options. ` +
         `Tell me your truck's year, make, and model and I'll narrow it down!`,
-      nextStage: "responded",
+      nextStage: "conversation",
     };
   }
 
@@ -220,7 +220,7 @@ export const rulesBrain: SarahBrain = ({ lead, history, inbound }) => {
     reply:
       `Thanks, ${firstName}! Happy to help with that. Anything else you'd like to know? ` +
       `And if you'd like to see options in person, we're at 5795 E. Colfax — I can set up a time that works for you.`,
-    nextStage: "responded",
+    nextStage: "conversation",
   };
 };
 
@@ -237,15 +237,15 @@ function firstNameOfStaff(): string {
 // Public API — the plumbing that routes + audits (brain-agnostic)
 // ---------------------------------------------------------------------------
 
-const STAGE_ORDER = ["new_lead", "ai_contacted", "responded", "appointment_set", "confirmed_sale"];
+const STAGE_ORDER = ["new_lead", "contacted", "conversation", "sale_pending", "in_order"];
 
-function maybeAdvanceStage(lead: LeadRow, nextStage?: string) {
+async function maybeAdvanceStage(lead: LeadRow, nextStage?: string) {
   if (!nextStage) return;
   const cur = STAGE_ORDER.indexOf(lead.stage);
   const next = STAGE_ORDER.indexOf(nextStage);
   if (next > cur) {
-    updateLeadStage(lead.id, nextStage);
-    logAgentAction({
+    await updateLeadStage(lead.id, nextStage);
+    await logAgentAction({
       agent: "sarah",
       action: "move_stage",
       subjectId: lead.id,
@@ -259,15 +259,15 @@ function maybeAdvanceStage(lead: LeadRow, nextStage?: string) {
  * Fire Sarah's initial outreach for a brand-new lead.
  * Called right after lead creation (speed-to-lead!).
  */
-export function sarahInitialOutreach(leadId: string, brain: SarahBrain = rulesBrain) {
-  const lead = getLead(leadId);
+export async function sarahInitialOutreach(leadId: string, brain: SarahBrain = rulesBrain) {
+  const lead = await getLead(leadId);
   if (!lead) throw new Error(`Lead not found: ${leadId}`);
   if (!lead.ai_handled) return null; // human-owned lead; stay out of the way
 
   const { reply, nextStage } = brain({ lead, history: [], inbound: undefined });
-  addLeadMessage(lead.id, "ai", reply);
-  dispatchSms(lead, reply);
-  maybeAdvanceStage(lead, nextStage);
+  await addLeadMessage(lead.id, "ai", reply);
+  await dispatchSms(lead, reply);
+  await maybeAdvanceStage(lead, nextStage);
   return reply;
 }
 
@@ -275,19 +275,19 @@ export function sarahInitialOutreach(leadId: string, brain: SarahBrain = rulesBr
  * Handle an inbound customer message (SMS webhook / simulator):
  * store it, generate Sarah's reply, advance the stage.
  */
-export function sarahHandleInbound(leadId: string, inboundBody: string, brain: SarahBrain = rulesBrain) {
-  const lead = getLead(leadId);
+export async function sarahHandleInbound(leadId: string, inboundBody: string, brain: SarahBrain = rulesBrain) {
+  const lead = await getLead(leadId);
   if (!lead) throw new Error(`Lead not found: ${leadId}`);
 
-  addLeadMessage(lead.id, "customer", inboundBody);
+  await addLeadMessage(lead.id, "customer", inboundBody);
 
   // Customer replied — that's at least "responded"
-  if (lead.stage === "ai_contacted" || lead.stage === "new_lead") {
-    maybeAdvanceStage(lead, "responded");
+  if (lead.stage === "contacted" || lead.stage === "ai_contacted" || lead.stage === "new_lead") {
+    await maybeAdvanceStage(lead, "conversation");
   }
 
   if (!lead.ai_handled) {
-    logAgentAction({
+    await logAgentAction({
       agent: "sarah",
       action: "skip_human_owned",
       subjectId: lead.id,
@@ -297,12 +297,12 @@ export function sarahHandleInbound(leadId: string, inboundBody: string, brain: S
     return null;
   }
 
-  const history = getLeadMessages(lead.id).map((m) => ({ sender: m.sender, body: m.body }));
-  const freshLead = getLead(leadId)!; // stage may have advanced above
+  const history = (await getLeadMessages(lead.id)).map((m) => ({ sender: m.sender, body: m.body }));
+  const freshLead = (await getLead(leadId))!; // stage may have advanced above
   const { reply, nextStage } = brain({ lead: freshLead, history, inbound: inboundBody });
 
-  addLeadMessage(lead.id, "ai", reply);
-  dispatchSms(freshLead, reply);
-  maybeAdvanceStage(freshLead, nextStage);
+  await addLeadMessage(lead.id, "ai", reply);
+  await dispatchSms(freshLead, reply);
+  await maybeAdvanceStage(freshLead, nextStage);
   return reply;
 }
