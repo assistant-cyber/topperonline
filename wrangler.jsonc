@@ -1,0 +1,62 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "topperonline2",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": [
+    // Node.js built-ins used by Next.js and OpenNext.
+    // https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-compatibility-flag
+    "nodejs_compat",
+    // Public fetch only. Supabase and other HTTPS APIs still work.
+    // https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  // OpenNext uses this self-reference for features such as revalidation.
+  // The service name must match "name" above.
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "topperonline2"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "topperonline2-db",
+      // PLACEHOLDER — not a real database. Replace this with the id printed by
+      // `wrangler d1 create topperonline2-db` before the first remote migration
+      // or deploy. Local `wrangler dev` / `preview` does not use this id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "topperonline2-storage"
+    }
+  ],
+  // Attaches the production hostname on deploy. The zone suburbantoppers.net
+  // must already be on the target Cloudflare account.
+  "routes": [
+    {
+      "pattern": "www.suburbantoppers.net",
+      "custom_domain": true
+    }
+  ]
+}
