@@ -38,10 +38,9 @@
     {
       "binding": "DB",
       "database_name": "topperonline2-db",
-      // PLACEHOLDER — not a real database. Replace this with the id printed by
-      // `wrangler d1 create topperonline2-db` before the first remote migration
-      // or deploy. Local `wrangler dev` / `preview` does not use this id.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Remote database created in the target Cloudflare account.
+      // Local `wrangler dev` / `preview` uses .wrangler state and ignores this id.
+      "database_id": "057749c5-8df0-456a-9038-40b0d7a987eb",
       "migrations_dir": "migrations"
     }
   ],

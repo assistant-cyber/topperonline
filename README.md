@@ -56,46 +56,66 @@ Set these on the Worker. Do not commit them.
 
 `NEXT_PUBLIC_SUPABASE_URL` is also a Next.js public env name. This app reads it with dynamic `process.env` access so a value set only at runtime is visible. Still set it for the **build** (Workers Builds "Build variables and secrets", or `.env.production` locally) if you later reference it as `process.env.NEXT_PUBLIC_SUPABASE_URL` — Next inlines that form at build time.
 
-### Deploy
+### Resources already in the account
 
-Do this from a machine logged into the Cloudflare account that will own `www.suburbantoppers.net`. This repo does not deploy by itself.
+| Binding | Resource |
+| --- | --- |
+| D1 `DB` | `topperonline2-db` (`database_id` `057749c5-8df0-456a-9038-40b0d7a987eb` in `wrangler.jsonc`) |
+| R2 `STORAGE` | `topperonline2-storage` (`src/lib/storage.ts`; nothing writes objects yet) |
 
-1. `npm install`
-2. Create the database and paste its id into `wrangler.jsonc`, replacing the `database_id` placeholder `00000000-0000-0000-0000-000000000000`:
+Do not create either resource again.
 
-   ```bash
-   npx wrangler d1 create topperonline2-db
-   ```
+### Apply D1 migrations
 
-3. Apply migrations to that database (includes the demo leads in `migrations/0002_seed_leads.sql`; remove that file first if production should start empty):
+From a machine logged into that Cloudflare account (`npx wrangler login`). This is not part of the Workers Builds build or deploy command. `migrations/0002_seed_leads.sql` inserts the demo leads the first time it runs.
 
-   ```bash
-   npm run db:migrate:remote
-   ```
+```bash
+npx wrangler d1 migrations apply topperonline2-db --remote
+```
 
-4. Create the R2 bucket named in `wrangler.jsonc`:
+Add `-y` to skip the confirmation prompt (`npm run db:migrate:remote` does that). In a non-interactive shell Wrangler skips the prompt on its own.
 
-   ```bash
-   npx wrangler r2 bucket create topperonline2-storage
-   ```
+### Runtime secrets
 
-5. Set secrets (each command prompts for the value; do not pass it as an argument):
+`wrangler secret put` publishes a new Worker version immediately. Prefer Settings > Variables and Secrets in the dashboard if a deploy is not wanted yet. Set:
 
-   ```bash
-   npx wrangler secret put PIN_CODE
-   npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
-   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-   ```
+```bash
+npx wrangler secret put PIN_CODE
+npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+```
 
-6. Deploy. `wrangler.jsonc` attaches the custom domain `www.suburbantoppers.net`. The zone `suburbantoppers.net` must already be on the same account.
+Build-time copies of the two Supabase variables belong under Settings > Build > Build variables and secrets (see below). `PIN_CODE` is read only at request time.
 
-   ```bash
-   npm run deploy
-   ```
+### Workers Builds (GitHub)
 
-`wrangler secret put` deploys a new version immediately. Until `database_id` is a real id from step 2, remote migrate and deploy cannot see the database.
+Connect the Worker in the Cloudflare dashboard: Workers & Pages > `topperonline2` > Settings > Build. Workers Builds does not read these commands from `wrangler.jsonc`.
 
-Bindings: D1 `DB` → `topperonline2-db`, R2 `STORAGE` → `topperonline2-storage` (`src/lib/storage.ts`).
+Do not use `npm run build` or `npm run deploy` here. `npm run build` is only `next build`. `npm run deploy` builds and deploys, so using it as the deploy command builds twice. `npx opennextjs-cloudflare deploy` does not build; it deploys the `.open-next` output from the build command. `npx opennextjs-cloudflare preview` starts a local server and will hang CI.
+
+| Setting | Value |
+| --- | --- |
+| Git account | GitHub account that owns `jennyriemer/topperonline2` |
+| Git repository | `jennyriemer/topperonline2` |
+| Git branch | `main` |
+| Build command | `npx opennextjs-cloudflare build` |
+| Deploy command | `npx opennextjs-cloudflare deploy` |
+| Preview command | `npx wrangler preview` |
+| Root directory | `/` (repository root; leave blank if the form treats that as the root) |
+| API token | The token Cloudflare creates for Workers Builds. It needs Workers Scripts (edit), R2 (edit), and Workers Routes (edit) for `www.suburbantoppers.net`. Add D1 (edit) if deploy fails to bind `topperonline2-db`. |
+
+The production branch is `main`. This work is on `cursor/cloudflare-workers-d1-ae92` until it is merged, so a `main` connection does not deploy this commit. Leave preview builds off until a deploy is intended. A non-production branch with previews enabled runs the build command, then the Preview command.
+
+Node.js 24 is the Workers Builds default and satisfies Next.js 16.5. No `NODE_VERSION` override.
+
+Build variables and secrets (Settings > Build > Build variables and secrets) are available to the build and deploy commands only, not to the running Worker:
+
+| Name | Secret | Why |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | `/dashboard` is prerendered at build time and calls Supabase then |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | Same build-time prerender |
+
+Set the same Supabase values, plus `PIN_CODE`, as Worker runtime secrets (Settings > Variables and Secrets). Deploying also attaches the custom domain `www.suburbantoppers.net`. The zone `suburbantoppers.net` must be on this account.
 
 ## Project structure
 
